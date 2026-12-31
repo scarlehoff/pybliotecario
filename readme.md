@@ -54,6 +54,10 @@ In most systems this resolves to `~/.config/pybliotecario/pybliotecario.ini`.
 This file is automatically created (and most of the options filled) by running `--init`
 and its syntax follows that of the python default [ConfigParser](https://docs.python.org/3/library/configparser.html).
 
+To keep a separate configuration, run `pybliotecario --init --config_file other.ini`.
+The wizard asks you to confirm the path and choose a data directory.
+Use `--config_file other.ini` on subsequent runs to select that file.
+
 ## Basic usage
 
 Once `--init`` has been run for the first time (and thus the API key is in found in `pybliotecario.ini`)

@@ -2,7 +2,7 @@
 Wrapper for the argument parser and the initialization
 """
 
-from argparse import Action, ArgumentParser, ArgumentTypeError
+from argparse import ArgumentParser, ArgumentTypeError
 import configparser
 import glob
 import importlib
@@ -33,10 +33,10 @@ def write_config(config_dict, config_file, config_exists=False):
     """
     config = configparser.ConfigParser()
     if config_exists:
-        config.read(config_file)
+        config.read(config_file, encoding="UTF-8")
     for key, item in config_dict.items():
         config[key] = item
-    with open(config_file, "w") as f:
+    with open(config_file, "w", encoding="UTF-8") as f:
         config.write(f)
 
 
@@ -164,68 +164,56 @@ or install all dependencies with
     return config_dict
 
 
-class InitAction(Action):
-    """
-    This class performs the initialization.
+def _run_wizard(parser, config_file):
+    """Run the configuration wizard once all command-line options are known."""
+    config_dict = {}
 
-    Everything is only imported exactly where it is needed because that way
-    also serves as a sort of documentation? I think. It looks instructive...
-    """
+    config_path = default_config_path()
+    data_folder = default_data_path()
 
-    def __init__(self, nargs=0, **kwargs):
-        super().__init__(nargs=nargs, **kwargs)
+    if config_file is not None:
+        print(
+            f"WARNING! You are setting {config_file} as the configuration file instead of the default {config_path}"
+        )
+        yn = input("Are you sure? Do you want to continue [y/n] ")
+        if not yn.lower().startswith(("y", "s")):
+            print("Don't use --config_file with --init to avoid this!")
+            parser.exit(0)
+        config_path = Path(config_file)
+        data_folder = Path(input(f"Where do you want your data? e.g.: {data_folder}: "))
 
-    def __call__(self, parser, namespace, *args, **kwargs):
-        """
-        Configures the pybliotecario by first configuring the Telegram API
-        and then calling the ``configure_me`` method of all components
-        """
-        config_dict = {}
+    print(f"Note: configuration will be written to {config_path}")
 
-        config_path = default_config_path()
-        data_folder = default_data_path()
+    # Make sure the folders exist
+    data_folder.mkdir(exist_ok=True, parents=True)
+    config_path.parent.mkdir(exist_ok=True, parents=True)
 
-        if namespace.config_file is not None:
-            print(
-                f"WARNING! You are setting {namespace.config_file} as the configuration file instead of the default {config_path}"
-            )
-            yn = input("Are you sure? Do you want to continue [y/n] ")
-            if not yn.lower().startswith(("y", "s")):
-                print("Don't use --config_file with --init to avoid this!")
-                parser.exit(0)
-            config_path = namespace.config_file
-            data_folder = Path(input(f"Where do you want your data? e.g.: {data_folder}: "))
+    # Check whether a config file already exists, if it does, ask before doing the Telegram
+    initialize = True
+    if config_exists := config_path.exists():
+        print("It seems pybliotecario has already been initialized in this computer")
+        yn = input("Do you want to start the configuration from scratch? [y/n] ")
+        initialize = yn.lower().startswith(("y", "s"))
 
-        print(f"Note: configuration will be written to {config_path}")
+    if initialize:
+        config_dict.update(configure_telegram())
+        config_dict["DEFAULT"]["main_folder"] = data_folder
 
-        # Make sure the folders exist
-        data_folder.mkdir(exist_ok=True, parents=True)
-        config_path.parent.mkdir(exist_ok=True, parents=True)
-
-        # Check whether a config file already exists, if it does, ask before doing the Telegram
-        initialize = True
-        if config_exists := config_path.exists():
-            print("It seems pybliotecario has already been initialized in this computer")
-            yn = input("Do you want to start the configuration from scratch? [y/n] ")
-            initialize = yn.lower().startswith(("y", "s"))
-
-        if initialize:
-            config_dict.update(configure_telegram())
-            config_dict["DEFAULT"]["main_folder"] = data_folder
-
-        print("Now let's loop over all pybliotecario modules to configure their options")
-        config_dict.update(configure_all())
-        # And finally write the config file
-        write_config(config_dict, config_path, config_exists=config_exists)
-        print(f"The configuration of the pybliotecario has been written to: {config_path}")
-        parser.exit(0)
+    print("Now let's loop over all pybliotecario modules to configure their options")
+    config_dict.update(configure_all())
+    # And finally write the config file
+    write_config(config_dict, config_path, config_exists=config_exists)
+    print(f"The configuration of the pybliotecario has been written to: {config_path}")
+    parser.exit(0)
 
 
 def parse_args(args):
     """Wrapper for ArgumentParser"""
     parser = ArgumentParser()
     parser.add_argument(
-        "--init", help="Wizard to configure the pybliotecario for the first time", action=InitAction
+        "--init",
+        help="Wizard to configure the pybliotecario for the first time",
+        action="store_true",
     )
     parser.add_argument(
         "--config_file",
@@ -294,4 +282,7 @@ def parse_args(args):
         help="Looks at json file (can be given in config) to watch a number of stocks",
         nargs="*",
     )
-    return parser.parse_args(args)
+    options = parser.parse_args(args)
+    if options.init:
+        _run_wizard(parser, options.config_file)
+    return options
